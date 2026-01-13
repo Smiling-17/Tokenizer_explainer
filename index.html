@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Giải Phẫu Tokenizer: Cơ Chế Cốt Lõi (V3 Tiếng Việt)</title>
+    
+    <!-- Dependencies -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        MathJax = { tex: { inlineMath: [['$', '$'], ['\\(', '\\)']] } };
+    </script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #e2e8f0; }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+        
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+        }
+        .active-tab {
+            background: #3b82f6;
+            color: white;
+            border-color: #3b82f6;
+        }
+        .canvas-wrapper {
+            background: radial-gradient(circle at center, #1e293b 0%, #020617 100%);
+            border-radius: 16px;
+            border: 1px solid #334155;
+            box-shadow: inset 0 0 40px rgba(0,0,0,0.5);
+            overflow: hidden; 
+        }
+        
+        input[type=range] { -webkit-appearance: none; width: 100%; background: transparent; }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; height: 20px; width: 20px;
+            border-radius: 50%; background: #3b82f6; cursor: pointer;
+            margin-top: -8px; box-shadow: 0 0 10px rgba(59, 130, 246, 0.5);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%; height: 4px; cursor: pointer; background: #475569; border-radius: 2px;
+        }
+        .mjx-chtml { color: #e2e8f0 !important; }
+    </style>
+</head>
+<body class="antialiased selection:bg-blue-500 selection:text-white">
+
+    <header class="pt-12 pb-8 text-center px-4">
+        <h1 class="text-3xl md:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 mb-4">
+            Giải Phẫu Tokenizer: Từ Lý Thuyết Đến Thực Tế
+        </h1>
+        <p class="text-slate-400 max-w-2xl mx-auto">
+            Mô phỏng trực quan cách máy tính xử lý ngôn ngữ: Từ tách từ đơn giản đến thuật toán Subword phức tạp.
+        </p>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 pb-24 space-y-8">
+
+        <!-- CONTROLS -->
+        <section class="glass-panel p-2 flex flex-wrap justify-center gap-2 sticky top-4 z-40 shadow-xl">
+            <button onclick="switchMode('word')" id="btn-word" class="tab-btn active-tab px-4 py-2 rounded-lg text-sm font-semibold transition-all">1. Tách Từ (Word)</button>
+            <button onclick="switchMode('char')" id="btn-char" class="tab-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all text-slate-400">2. Ký Tự (Char)</button>
+            <button onclick="switchMode('bpe')" id="btn-bpe" class="tab-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all text-slate-400">3. BPE (GPT)</button>
+            <button onclick="switchMode('wordpiece')" id="btn-wordpiece" class="tab-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all text-slate-400">4. WordPiece (BERT)</button>
+            <button onclick="switchMode('unigram')" id="btn-unigram" class="tab-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all text-slate-400">5. Unigram</button>
+        </section>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- LEFT PANEL: INFO & MATH -->
+            <div class="lg:col-span-4 space-y-4">
+                <div class="glass-panel p-6 border-l-4 border-blue-500">
+                    <h2 id="algo-title" class="text-xl font-bold text-white mb-2">Word-based</h2>
+                    <p id="algo-desc" class="text-slate-300 text-sm leading-relaxed min-h-[60px]">
+                        Đang tải mô tả...
+                    </p>
+                    <div id="step-detail" class="mt-4 p-3 bg-blue-900/20 border border-blue-500/30 rounded text-blue-300 text-xs font-mono hidden">
+                        <!-- Step specific details will appear here -->
+                    </div>
+                </div>
+
+                <div class="glass-panel p-6">
+                    <div id="math-display" class="bg-slate-900/50 p-4 rounded border border-slate-700 mb-4 min-h-[60px] flex items-center justify-center text-sm overflow-x-auto">
+                        $$ \text{Calculating...} $$
+                    </div>
+
+                    <div id="slider-group" class="opacity-50 pointer-events-none transition-opacity">
+                        <div class="flex justify-between text-xs text-slate-400 mb-2 font-mono">
+                            <span>Ký tự gốc</span>
+                            <span id="slider-val">Bước 0</span>
+                            <span>Token cuối</span>
+                        </div>
+                        <input type="range" id="progressSlider" min="0" max="100" value="0" step="1">
+                        <p class="text-[10px] text-center text-slate-500 mt-2 italic">Kéo thanh trượt để xem thuật toán chạy từng bước</p>
+                    </div>
+                </div>
+                
+                <div class="glass-panel p-4">
+                     <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Chọn văn bản mẫu</label>
+                    <select id="sampleText" class="w-full bg-slate-800 text-slate-200 text-sm rounded border border-slate-600 p-2 outline-none focus:border-blue-500">
+                        <option value="unaffordability">Tiếng Anh: "unaffordability" (Từ phức)</option>
+                        <option value="machine learning is amazing">Câu: "machine learning is amazing"</option>
+                        <option value="thật không thể tin được">Tiếng Việt: "thật không thể tin được"</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- RIGHT PANEL: CANVAS VISUALIZATION -->
+            <div class="lg:col-span-8">
+                <div class="canvas-wrapper relative h-[550px] w-full">
+                    <canvas id="mainCanvas"></canvas>
+                    
+                    <!-- Legend -->
+                    <div class="absolute bottom-4 left-4 right-4 flex justify-center gap-4 md:gap-6 text-[10px] md:text-xs font-mono bg-black/60 p-2 rounded backdrop-blur border border-white/5 flex-wrap">
+                        <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-blue-500"></span> Token Gốc</div>
+                        <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-pink-500 shadow-[0_0_10px_#ec4899]"></span> Vừa Gộp (Merged)</div>
+                        <div class="flex items-center gap-2"><span class="w-3 h-3 rounded bg-slate-600 border border-slate-400"></span> Dấu/Khoảng trắng</div>
+                    </div>
+                </div>
+                
+                <!-- Metrics Grid -->
+                <div class="grid grid-cols-4 gap-2 md:gap-4 mt-4">
+                    <div class="bg-slate-800 p-3 rounded text-center border border-slate-700">
+                        <div class="text-[10px] text-slate-500 uppercase">Số lượng Token</div>
+                        <div id="metric-count" class="text-lg font-bold text-white font-mono">-</div>
+                    </div>
+                     <div class="bg-slate-800 p-3 rounded text-center border border-slate-700">
+                        <div class="text-[10px] text-slate-500 uppercase">Vừa gộp cặp</div>
+                        <div id="metric-merge" class="text-lg font-bold text-pink-400 font-mono text-sm truncate">-</div>
+                    </div>
+                     <div class="bg-slate-800 p-3 rounded text-center border border-slate-700">
+                        <div class="text-[10px] text-slate-500 uppercase">Điểm / Tần suất</div>
+                        <div id="metric-score" class="text-lg font-bold text-emerald-400 font-mono text-sm">-</div>
+                    </div>
+                    <div class="bg-slate-800 p-3 rounded text-center border border-slate-700">
+                         <div class="text-[10px] text-slate-500 uppercase">Trạng thái Từ điển</div>
+                        <div id="metric-vocab" class="text-lg font-bold text-blue-400 font-mono text-sm">Ổn định</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        // --- CONFIG & STATE ---
+        const canvas = document.getElementById('mainCanvas');
+        const ctx = canvas.getContext('2d');
+        const slider = document.getElementById('progressSlider');
+        let width, height;
+        
+        let currentMode = 'word';
+        let currentText = "unaffordability";
+        let particles = [];
+        
+        // --- DATA SCENARIOS (VIETNAMESE LOCALIZED) ---
+        // t: array of tokens
+        // focus: index of token that just changed
+        // reason: text explanation
+        // stat: numeric metric
+        
+        const scenarios = {
+            'word': {
+                'unaffordability': [{ t: ['unaffordability'], reason: 'Không tìm thấy khoảng trắng nào. Cả cụm bị coi là 1 từ duy nhất (dễ bị lỗi OOV nếu từ điển không có từ này).', focus: 0 }],
+                'machine learning is amazing': [{ t: ['machine', 'learning', 'is', 'amazing'], reason: 'Tách dựa trên dấu cách (Space - ASCII 32). Đơn giản nhưng hiệu quả với tiếng Anh cơ bản.', focus: -1 }],
+                'thật không thể tin được': [{ t: ['thật', 'không', 'thể', 'tin', 'được'], reason: 'Tiếng Việt: Tách theo khoảng trắng ra từng tiếng (âm tiết).', focus: -1 }]
+            },
+            'char': {
+                'unaffordability': [{ t: 'unaffordability'.split(''), reason: 'Chia nhỏ thành từng ký tự UTF-8 riêng biệt. Không bao giờ gặp từ lạ, nhưng chuỗi quá dài.', focus: -1 }],
+                'machine learning is amazing': [{ t: 'machine learning is amazing'.split(''), reason: 'Chuỗi kết quả quá dài, mô hình sẽ tốn rất nhiều tài nguyên để xử lý.', focus: -1 }],
+                'thật không thể tin được': [{ t: 'thật không thể tin được'.split(''), reason: 'Các ký tự tiếng Việt có dấu (ư, ợ, ê) được tách riêng. Mất hoàn toàn ngữ nghĩa của từ.', focus: -1 }]
+            },
+            'bpe': {
+                'unaffordability': [
+                    { t: 'unaffordability'.split(''), reason: 'Khởi đầu: Tách rời thành từng ký tự.', stat: 'N/A' },
+                    { t: ['u', 'n', 'a', 'ff', 'o', 'r', 'd', 'a', 'b', 'i', 'l', 'i', 't', 'y'], reason: 'Cặp ("f","f") xuất hiện nhiều nhất -> Gộp thành "ff"', focus: 3, stat: 'Tần suất: 42' },
+                    { t: ['un', 'a', 'ff', 'o', 'r', 'd', 'a', 'b', 'i', 'l', 'i', 'ty'], reason: 'Cặp ("u","n") và ("t","y") phổ biến -> Gộp tiếp', focus: 0, stat: 'Tần suất: 38' },
+                    { t: ['un', 'a', 'ff', 'or', 'd', 'a', 'b', 'i', 'l', 'i', 't', 'y'], reason: 'Cặp ("o","r") hay đi cùng nhau -> Gộp thành "or"', focus: 3, stat: 'Tần suất: 35' },
+                    { t: ['un', 'a', 'ff', 'or', 'd', 'a', 'b', 'i', 'l', 'ity'], reason: 'Hậu tố phổ biến "ity" bắt đầu hình thành', focus: 9, stat: 'Tần suất: 30' },
+                    { t: ['un', 'a', 'ff', 'ord', 'a', 'b', 'il', 'ity'], reason: 'Gộp các gốc từ lớn hơn', focus: 3, stat: 'Tần suất: 25' },
+                    { t: ['un', 'aff', 'ord', 'abil', 'ity'], reason: 'Các subword ổn định đã được tạo ra', focus: 1, stat: 'Tần suất: 15' },
+                    { t: ['un', 'afford', 'ability'], reason: 'Hoàn tất: Khớp với từ vựng đã học ("afford", "ability")', focus: 1, stat: 'Hoàn thành' }
+                ],
+                'machine learning is amazing': [
+                     { t: 'machine learning is amazing'.split(''), reason: 'Bước 1: Ký tự rời rạc', stat: ''},
+                     { t: ['ma', 'ch', 'in', 'e', ' ', 'le', 'ar', 'n', 'in', 'g', ' ', 'is', ' ', 'am', 'az', 'in', 'g'], reason: 'Gộp các cặp ký tự đôi (bigram) phổ biến: in, ar, ch', focus: 2, stat: 'Tần suất cao'},
+                     { t: ['mach', 'ine', ' ', 'learn', 'ing', ' ', 'is', ' ', 'amaz', 'ing'], reason: 'Gộp gốc từ và hậu tố "ing"', focus: 4, stat: 'Tần suất: 80'},
+                     { t: ['machine', ' ', 'learning', ' ', 'is', ' ', 'amazing'], reason: 'Tìm thấy từ hoàn chỉnh trong từ điển', focus: 0, stat: 'Xong'}
+                ],
+                'thật không thể tin được': [
+                     { t: 'thật không thể tin được'.split(''), reason: 'Bắt đầu: Ký tự đơn lẻ', stat: ''},
+                     { t: ['th', 'ật', ' ', 'kh', 'ông', ' ', 'th', 'ể', ' ', 't', 'in', ' ', 'đ', 'ư', 'ợc'], reason: 'Gộp phụ âm đầu (th, kh) và vần (ông, in)', focus: 0, stat: 'Tần suất cao'},
+                     { t: ['thật', ' ', 'không', ' ', 'thể', ' ', 'tin', ' ', 'được'], reason: 'Các từ đơn tiếng Việt được khôi phục hoàn chỉnh', focus: 2, stat: 'Hoàn thành'}
+                ]
+            },
+            'wordpiece': {
+                'unaffordability': [
+                    { t: 'unaffordability'.split(''), reason: 'Khởi tạo: Ký tự đơn lẻ.', stat: 'Score: 0' },
+                    { t: ['u', 'n', 'a', 'ff', 'o', 'r', 'd', 'a', 'b', 'i', 'l', 'i', 't', 'y'], reason: 'Điểm Score của cặp (f,f) cao nhất -> Gộp', focus: 3, stat: 'Score: 9.2' },
+                    { t: ['un', 'a', 'ff', 'or', 'd', 'ab', 'il', 'ity'], reason: 'Tiếp tục gộp theo thuật toán "Khớp dài nhất trước" (Max Match)', focus: 7, stat: 'Score: 12.5' },
+                    { t: ['un', '##aff', '##ord', '##abil', '##ity'], reason: 'Thêm dấu ## vào trước các phần phụ (hậu tố/giữa từ)', focus: 1, stat: 'Thêm Prefix' },
+                    { t: ['un', '##afford', '##ability'], reason: 'Kết quả cuối cùng giống BERT: Tách tiền tố "un" và từ gốc.', focus: 2, stat: 'BERT Vocab' }
+                ],
+                'machine learning is amazing': [
+                     { t: ['machine', 'learning', 'is', 'amazing'], reason: 'Toàn bộ các từ này đều có trong từ điển BERT -> Giữ nguyên.', focus: -1, stat: 'Max Score'}
+                ],
+                'thật không thể tin được': [
+                     { t: ['thật', 'không', 'thể', 'tin', 'được'], reason: 'Tiếng Việt đơn âm tiết thường có sẵn trong từ điển Multilingual.', focus: -1, stat: 'Tìm thấy'}
+                ]
+            },
+            'unigram': {
+                'unaffordability': [
+                    { t: ['un', 'afford', 'ability', 'unaff', 'ord', 'abil', 'ity', 'ty'], reason: 'Khởi tạo: Một từ điển khổng lồ chứa mọi khả năng cắt.', stat: 'Size: 100k' },
+                    { t: ['un', 'afford', 'ability', 'ord', 'abil', 'ity'], reason: 'Cắt tỉa (Pruning): Loại bỏ "unaff" vì xác suất thấp.', focus: -1, stat: 'Loss: -0.5' },
+                    { t: ['un', 'afford', 'ability', 'ity'], reason: 'Cắt tỉa tiếp: Loại bỏ "ord" vì không tối ưu.', focus: -1, stat: 'Loss: -0.2' },
+                    { t: ['un', 'afford', 'ability'], reason: 'Hội tụ: Tìm ra đường đi tối ưu nhất (Viterbi Path).', focus: -1, stat: 'Tối ưu' }
+                ],
+                 'machine learning is amazing': [
+                     { t: ['machine', 'learning', 'is', 'amazing'], reason: 'Đã tìm thấy cách chia tối ưu nhất.', focus: -1, stat: '100%'}
+                ],
+                'thật không thể tin được': [
+                     { t: ['thật', 'không', 'thể', 'tin', 'được'], reason: 'Đã tìm thấy cách chia tối ưu nhất.', focus: -1, stat: '100%'}
+                ]
+            }
+        };
+
+        // Fallback generator
+        function getData(mode, text) {
+            if (scenarios[mode] && scenarios[mode][text]) return scenarios[mode][text];
+            return [{ t: text.split(' '), reason: 'Chế độ mặc định: Tách theo khoảng trắng.', focus: -1 }];
+        }
+
+        // --- CANVAS ENGINE ---
+        
+        class Particle {
+            constructor(text, x, y, isNew, isSuffix) {
+                this.text = text;
+                this.x = x;
+                this.y = y;
+                this.width = ctx.measureText(text).width + 24; // Padding
+                this.height = 40;
+                this.isNew = isNew;
+                this.isSuffix = isSuffix;
+                this.targetX = x;
+                this.targetY = y;
+                this.alpha = 0;
+            }
+
+            draw(ctx) {
+                // Lerp animation
+                this.x += (this.targetX - this.x) * 0.15;
+                this.y += (this.targetY - this.y) * 0.15;
+                if(this.alpha < 1) this.alpha += 0.1;
+
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                
+                // Color logic
+                let fill = '#3b82f6'; // Blue default
+                if (this.isNew) fill = '#ec4899'; // Pink for new merge
+                if (this.text === ' ') fill = 'transparent'; // Space invisible
+                
+                // Draw Box
+                ctx.beginPath();
+                ctx.roundRect(this.x, this.y, this.width, this.height, 8);
+                ctx.fillStyle = fill;
+                
+                // Glow effect for new tokens
+                if (this.isNew) {
+                    ctx.shadowColor = '#ec4899';
+                    ctx.shadowBlur = 15;
+                }
+                
+                if (this.text !== ' ') ctx.fill();
+                ctx.shadowBlur = 0; // Reset
+
+                // Border for space/punctuation
+                if (this.text === ' ') {
+                    ctx.strokeStyle = '#475569';
+                    ctx.stroke();
+                }
+
+                // Text
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 16px JetBrains Mono';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                
+                // Handle WordPiece prefix ##
+                let displayText = this.text;
+                if (this.isSuffix && !displayText.startsWith('##')) displayText = '##' + displayText;
+                
+                ctx.fillText(displayText, this.x + this.width/2, this.y + this.height/2);
+                
+                ctx.restore();
+            }
+        }
+
+        function updateState() {
+            // 1. Get Data
+            const steps = getData(currentMode, currentText);
+            const maxStep = steps.length - 1;
+            
+            // 2. Map Slider
+            let stepIndex = maxStep;
+            if (modeInfo[currentMode].slider) {
+                const sliderVal = parseInt(slider.value);
+                stepIndex = Math.min(Math.floor((sliderVal / 100) * (maxStep + 1)), maxStep);
+                document.getElementById('slider-val').innerText = `Bước ${stepIndex + 1}/${maxStep + 1}`;
+            } else {
+                document.getElementById('slider-val').innerText = "Hoàn tất";
+            }
+            
+            const currentStep = steps[stepIndex];
+            
+            // 3. Update Text Info
+            document.getElementById('algo-desc').innerText = currentStep.reason;
+            document.getElementById('step-detail').innerHTML = currentStep.stat ? `Chỉ số: ${currentStep.stat}` : '';
+            if (currentStep.stat) document.getElementById('step-detail').classList.remove('hidden');
+            else document.getElementById('step-detail').classList.add('hidden');
+
+            document.getElementById('metric-count').innerText = currentStep.t.length;
+            document.getElementById('metric-merge').innerText = currentStep.focus >= 0 ? currentStep.t[currentStep.focus] : '-';
+            document.getElementById('metric-score').innerText = currentStep.stat || '-';
+
+            // 4. Layout Particles with WRAPPING (Fix for "Tràn màn hình")
+            particles = [];
+            const MARGIN = 40;
+            const LINE_HEIGHT = 60;
+            const GAP = 12;
+            let cursorX = MARGIN;
+            let cursorY = 80; // Start Y
+
+            ctx.font = 'bold 16px JetBrains Mono'; // Set font for measurement
+
+            currentStep.t.forEach((tokenStr, idx) => {
+                const tokenWidth = ctx.measureText(tokenStr).width + 24;
+                
+                // Check Overflow
+                if (cursorX + tokenWidth > width - MARGIN) {
+                    cursorX = MARGIN; // New Line
+                    cursorY += LINE_HEIGHT;
+                }
+
+                const isNew = idx === currentStep.focus;
+                const isSuffix = currentMode === 'wordpiece' && idx > 0 && !tokenStr.startsWith('##') && steps[0].t.indexOf(tokenStr) === -1; // Simple heuristic
+
+                particles.push(new Particle(tokenStr, cursorX, cursorY, isNew, isSuffix));
+                
+                cursorX += tokenWidth + GAP;
+            });
+        }
+
+        function animate() {
+            ctx.clearRect(0, 0, width, height);
+            particles.forEach(p => p.draw(ctx));
+            requestAnimationFrame(animate);
+        }
+
+        function resize() {
+            const wrapper = canvas.parentElement;
+            width = wrapper.offsetWidth;
+            height = wrapper.offsetHeight;
+            canvas.width = width;
+            canvas.height = height;
+            updateState();
+        }
+        window.addEventListener('resize', resize);
+
+        // --- UI LOGIC ---
+        const modeInfo = {
+            'word': { math: '$$ \\text{Split} = \\text{Space} $$', slider: false },
+            'char': { math: '$$ \\text{Vocab} = \\text{UTF-8 Chars} $$', slider: false },
+            'bpe': { math: '$$ \\text{Gộp} = \\text{argmax}_{(x,y)} \\text{TầnSuất}(xy) $$', slider: true },
+            'wordpiece': { math: '$$ \\text{Điểm} = \\frac{\\text{TầnSuất}(xy)}{\\text{TầnSuất}(x)\\text{TầnSuất}(y)} $$', slider: true },
+            'unigram': { math: '$$ Loss = -\\sum \\log P(t_i) $$', slider: true }
+        };
+
+        function switchMode(mode) {
+            currentMode = mode;
+            document.querySelectorAll('.tab-btn').forEach(b => {
+                b.classList.remove('active-tab', 'text-white');
+                b.classList.add('text-slate-400');
+            });
+            document.getElementById(`btn-${mode}`).classList.add('active-tab', 'text-white');
+            
+            // Localized Title
+            const titles = {
+                'word': '1. Tách theo Từ (Word-based)',
+                'char': '2. Tách theo Ký tự (Character-based)',
+                'bpe': '3. Byte Pair Encoding (BPE)',
+                'wordpiece': '4. WordPiece (Thuật toán của BERT)',
+                'unigram': '5. Unigram (Mô hình Ngôn ngữ đơn)'
+            };
+            document.getElementById('algo-title').innerText = titles[mode];
+            
+            // MathJax Update
+            const mathEl = document.getElementById('math-display');
+            mathEl.innerHTML = modeInfo[mode].math;
+            if (window.MathJax && window.MathJax.typesetPromise) window.MathJax.typesetPromise([mathEl]);
+
+            // Slider Logic
+            const sliderGroup = document.getElementById('slider-group');
+            if (modeInfo[mode].slider) {
+                sliderGroup.classList.remove('opacity-50', 'pointer-events-none');
+                slider.value = 0;
+            } else {
+                sliderGroup.classList.add('opacity-50', 'pointer-events-none');
+                slider.value = 100;
+            }
+            
+            updateState();
+        }
+
+        // Init
+        slider.addEventListener('input', updateState);
+        document.getElementById('sampleText').addEventListener('change', (e) => {
+            currentText = e.target.value;
+            slider.value = 0;
+            updateState();
+        });
+        
+        resize();
+        animate();
+        switchMode('word');
+
+    </script>
+</body>
+</html>
